@@ -1,70 +1,59 @@
-# System Design Project – EV3 Mehrzweck-Roboter
+# EV3-Mehrzweckroboter
 
-Dieses Projekt ist ein fortgeschrittener LEGO Mindstorms EV3 Roboter, der eine Vielzahl autonomer Aufgaben ausführt. Er kombiniert Linienverfolgung, Objekterkennung, dynamische Geschwindigkeitsanpassung, Ballaufnahme/-abwurf und Umgebungsanalyse (Licht + Steigung) mit durchgehender visueller und akustischer Rückmeldung auf dem EV3 Brick.
+Python-Projekt für einen LEGO Mindstorms EV3 mit Pybricks. Das Hauptprogramm folgt einer dunklen Linie, erkennt Hindernisse, nimmt rote Objekte mit Arm und Greifer auf und gibt die Nutzlast an einer hellen Markierung wieder frei.
 
-## Hauptfunktionen
-- Linienverfolgung mit drei Farbsensoren (Links, Mitte, Rechts) und adaptivem Schwellenwert (gleitende Kalibrierung aus gemittelten Reflektionswerten)
-- Suchmodus bei Linienverlust (alternierende Dreh-/Kurvenbewegungen bis Wiederfinden)
-- Hinderniserkennung mit Ultraschallsensor (Rückzug, U-Turn, Reset der Suchhistorie)
-- Ball-Erkennung über Farbe (Rot) oder Reflexionssignatur, Aufnahme mit Greifmechanik (Klaue + Arm), kontrollierter Abwurf auf hellen Markern
-- Dynamische Geschwindigkeitsreglung nach Steigung (uphill/downhill), Lichtverhältnissen (dunkel/hell/normal) und Nutzlast (Ball transportiert)
-- Kontinuierliche Anzeige des Zustands auf dem Display (Aktion, Sensorlinienstatus, Steigung, Licht, Ballzustand, Modus, Geschwindigkeit)
-- Akustische Signale für Ereignisse (pickup, release, obstacle, lost, regain, line, init, search, track)
-- Automatisches Re-Kalibrieren des Basis-Schwellenwerts bei langanhaltendem Linienverlust
+## Projektübersicht
 
-## Hardware-Zuordnung (Ports)
-- Motor Links: Port D
-- Motor Rechts: Port A
-- Arm-Motor: Port B
-- Klaue-Motor: Port C
-- Farbsensor Links: Port S1
-- Farbsensor Rechts: Port S2
-- Farbsensor Mitte: Port S4
-- Ultraschallsensor: Port S3
+| Datei | Zweck |
+| --- | --- |
+| `finaler_code_abgabe.py` | Empfohlenes Hauptprogramm für den EV3 |
+| `robot_logic.py` | Hardwareunabhängige Sensor-, Lenk- und Geschwindigkeitslogik |
+| `abstand_zur_bande.py` | Einfaches Hindernis-Stopp-Programm |
+| `hauptcode_teststrecke.py` | Eigenständige Linienfolger-Teststrecke |
+| `ketten_optimierung.py` | Eigenständige Linienfolger-Variante |
+| `tests.py` | Derzeit nicht ausführbar: enthält ungelöste Merge-Konfliktmarker |
 
-## Zentrale States und Profile
-- `line_state`: boolescher Status pro Sensor (links/mitte/rechts)
-- `line_history`: zählt gefundene/verlorene Frames zur Suchlogik und Re-Kalibrierung
-- `environment_state`: `incline` (flat/uphill/downhill), `light` (dark/normal/bright)
-- `speed_profile`: gleitender Übergang zwischen aktueller und Zielgeschwindigkeit
-- `search_mode`: kennzeichnet aktiven Suchzustand bei Linienverlust
-- `ball_locked`: zeigt ob Ball sicher gehalten wird
+Die drei Test-/Beispielprogramme initialisieren eigene Hardware und sind Alternativen, keine Module, die zusammen mit dem Hauptprogramm gestartet werden sollen. `robot_logic.py` muss mit dem Hauptprogramm auf den Brick kopiert werden.
 
-## Steuerlogik (Ablauf pro Zyklus)
-1. Reflektionswerte erfassen und Schwellenwert glätten
-2. Linienstatus evaluieren und Historie fortschreiben
-3. Lichtprofil aktualisieren und Klassifikation vornehmen
-4. Steigung anhand Motor-Speed-Ratio abschätzen
-5. Geschwindigkeitsschichtung anwenden (Steigung → Licht → Nutzlast)
-6. Ballstatus prüfen und ggf. Aufnahme/Freigabe auslösen
-7. Hindernis prüfen → bei Treffer Hindernisroutine (Halt, Rückzug, U-Turn)
-8. Falls Linie erfasst: Normalsteuerung / Regain-Sequenz
-9. Falls Linie verloren: Suchmuster fahren
+## Hardware und Anschlüsse
 
-## Akustik & Anzeige
-Jede relevante Aktion ruft `announce(action)` auf, aktualisiert den Bildschirm und spielt einen spezifischen Signalton (Fallback auf Standardton falls nicht definiert). Dadurch lassen sich Zustandswechsel (z.B. Übergang von track zu search oder Aufnahme eines Balls) unmittelbar nachvollziehen.
+| Gerät | Anschluss |
+| --- | --- |
+| Linker Fahrmotor | D |
+| Rechter Fahrmotor | A |
+| Arm-Motor | B |
+| Greifer-Motor | C |
+| Linker Farbsensor | S1 |
+| Rechter Farbsensor | S2 |
+| Mittlerer Farbsensor | S4 |
+| Ultraschallsensor | S3 |
 
-## Erweiterungsmöglichkeiten
-- Persistente Log-Ausgabe (z.B. auf SD-Karte oder seriell)
-- Mehrstufiges Suchmuster (Spiralen, adaptive Drehgeschwindigkeit)
-- Farbliche Marker für Ball-Abwurf (gezielte Positionierung statt Helligkeitsschwelle)
-- Energiemanagement (Monitoring der Batteriespannung zur Anpassung der Dynamik)
-- Multi-Ball Handling (State-Maschine mit Inventar-Zähler)
+Das Hauptprogramm kalibriert den Linien-Schwellenwert beim Start anhand der gemessenen Reflexion. Für zuverlässige Ergebnisse auf einer Teststrecke starten die Sensoren über einer hellen Fläche und prüfen, dass die schwarze Linie deutlich dunkler ist. Die Freigabe ist an eine erkannte Linie vor einer hellen Fläche gekoppelt.
 
-## Nutzung
-1. Hardware gemäß Port-Zuordnung verbinden.
-2. Programm (`finaler_code_abgabe.py` oder `rainbow_tank.py`) auf den Brick übertragen.
-3. Starten: Hauptschleife beginnt automatisch mit Initialkalibrierung und Arm/Greifer-Initialisierung.
-4. Beobachten: Display liefert Live-Telemetrie; Töne signalisieren Ereignisse.
+## Start
 
-## Team
-Projekt von Noah, Lukas, Kai und Alex.
+1. Pybricks-fähige EV3-Firmware installieren und die Hardware wie oben verbinden.
+2. `finaler_code_abgabe.py` und `robot_logic.py` gemeinsam in denselben Ordner auf dem Brick übertragen.
+3. Das Hauptprogramm starten. Es initialisiert Sensoren, kalibriert die Linie und setzt Arm sowie Greifer in Ausgangsposition.
 
-## Lizenz / Nutzung
-Interne Projektarbeit; keine externe Lizenz angegeben. Bei Weiterverwendung bitte Quellen nennen.
+Die VS-Code-Konfiguration unter `.vscode/` verwendet die EV3-MicroPython-Erweiterung und startet `finaler_code_abgabe.py` auf dem Brick.
 
-## Hinweis
-Kein Kommentar-Code im Implementierungsfile, um die geforderte Klarheit ohne Inline-Erklärungen zu wahren. Funktionale Semantik ergibt sich aus klaren Funktionsnamen und State-Struktur.
+## Verhalten des Hauptprogramms
+
+- Drei Farbsensoren steuern die Linienverfolgung; ein adaptiver Schwellenwert wird begrenzt, damit eine erkannte Linie nicht die Kalibrierung auf null zieht.
+- Bei Linienverlust sucht der Roboter abwechselnd in beide Richtungen.
+- Bei einem Ultraschallabstand unter 180 mm hält der Roboter an, zieht sich zurück und dreht um.
+- Rote Objekte können aufgenommen werden. Eine Freigabe wird erst nach Linienkontakt auf einer ausreichend hellen Fläche ausgelöst.
+- Die Geschwindigkeitsanpassung berücksichtigt Nutzlast, Helligkeit und eine Steigungsschätzung. Die Steigungsschätzung rechnet Motorwinkelgeschwindigkeit in dieselbe Einheit wie die Fahrgeschwindigkeit um.
+- Statusmeldungen erscheinen auf dem Brick-Display; Signaltöne werden für Ereignisse statt in jedem Fahrzyklus abgespielt.
+
+## Tests und Grenzen
+
+`robot_logic.py` enthält hardwareunabhängige Funktionen. Eine automatisierte lokale Test-Suite fehlt derzeit, weil `tests.py` ungelöste Merge-Konflikte enthält. Der EV3-Code benötigt Pybricks und echte Sensoren/Motoren; eine lokale Syntax- oder Logikprüfung ersetzt keinen Test auf dem Roboter. Vor einem autonomen Lauf Motor-Richtung, Sensorwerte, Greiferbewegung und Hindernisreaktion bei niedriger Geschwindigkeit kontrollieren.
+
+## Projektpflege
+
+Python-Cache- und virtuelle Umgebungsdateien sind in `.gitignore` ausgeschlossen. Eine externe Lizenz ist nicht festgelegt.
 
 
 

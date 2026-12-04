@@ -3,6 +3,12 @@ from pybricks.ev3devices import Motor, ColorSensor, UltrasonicSensor
 from pybricks.parameters import Port, Stop, Color
 from pybricks.robotics import DriveBase
 from pybricks.tools import wait
+from robot_logic import (
+    adaptive_line_threshold,
+    calibrated_line_threshold,
+    classify_incline,
+    compute_turn_rate as calculate_turn_rate,
+)
 
 ev3 = EV3Brick()
 
@@ -24,15 +30,16 @@ BALL_CLAW_SPEED = 260
 line_threshold = 30
 light_level = 30
 ball_locked = False
+release_armed = False
 manipulator_ready = False
 speed_profile = {"target": BASE_SPEED, "current": BASE_SPEED}
 environment_state = {"incline": "flat", "light": "normal"}
 line_state = {"left": False, "center": False, "right": False}
-line_history = {"lost_frames": 0, "found_frames": 0}
+line_history = {"lost_frames": 0}
 search_mode = False
 current_action = "init"
 
-def announce(action, tone=None):
+def announce(action, tone=None, sound=True):
     global current_action
     current_action = action
     ev3.screen.clear()
@@ -43,9 +50,20 @@ def announce(action, tone=None):
     ev3.screen.print("Ball:{}".format("locked" if ball_locked else "free"))
     ev3.screen.print("Mode:{}".format("search" if search_mode else "track"))
     ev3.screen.print("Speed:{:.0f}".format(speed_profile["current"]))
-    tones = {"pickup": 880, "release": 520, "obstacle": 300, "search": 660, "track": 440, "init": 700, "line": 500, "lost": 250, "regain": 900}
+    tones = {
+        "pickup": 880,
+        "release": 520,
+        "obstacle": 300,
+        "search": 660,
+        "track": 440,
+        "init": 700,
+        "line": 500,
+        "lost": 250,
+        "regain": 900,
+    }
     f = tone if tone is not None else tones.get(action, 440)
-    ev3.speaker.beep(f, 80)
+    if sound:
+        ev3.speaker.beep(f, 80)
 
 def capture_reflections(samples=5):
     totals = {"left": 0, "center": 0, "right": 0}
@@ -59,18 +77,15 @@ def capture_reflections(samples=5):
 def initialize_references():
     global line_threshold, light_level
     readings = capture_reflections(8)
-    baseline = (readings["center"] + (readings["left"] + readings["right"]) / 2) / 2
-    line_threshold = baseline
+    line_threshold = calibrated_line_threshold(list(readings.values()))
     light_level = (readings["left"] + readings["center"] + readings["right"]) / 3
 
 def update_threshold(readings):
     global line_threshold
-    blended = (readings["center"] + (readings["left"] + readings["right"]) / 2) / 2
-    line_threshold = 0.7 * line_threshold + 0.3 * blended
+    line_threshold = adaptive_line_threshold(line_threshold, list(readings.values()))
 
 def register_line_presence(on_line):
     if on_line:
-        line_history["found_frames"] += 1
         line_history["lost_frames"] = max(0, line_history["lost_frames"] - 1)
     else:
         line_history["lost_frames"] += 1
@@ -108,9 +123,7 @@ def detect_object(limit=180):
     return distance < limit
 
 def detect_ball():
-    color_match = sensor_center.color()
-    signature = sensor_center.reflection()
-    return color_match == Color.RED or signature < line_threshold * 0.8
+    return sensor_center.color() == Color.RED
 
 def signal(event):
     announce(event)
@@ -125,6 +138,10 @@ def manage_ball_logic(ball_present):
         signal("release")
 
 def ready_to_release():
+    global release_armed
+    if not release_armed:
+        release_armed = any(line_state.values())
+        return False
     return sensor_center.reflection() > line_threshold * 1.4
 
 def ensure_manipulator_ready():
@@ -136,7 +153,7 @@ def ensure_manipulator_ready():
     manipulator_ready = True
 
 def pickup_ball():
-    global ball_locked
+    global ball_locked, release_armed
     ensure_manipulator_ready()
     robot.drive(0, 0)
     claw_motor.run_time(BALL_CLAW_SPEED, 700, Stop.HOLD, True)
@@ -144,6 +161,7 @@ def pickup_ball():
     claw_motor.run_time(-BALL_CLAW_SPEED, 500, Stop.HOLD, True)
     arm_motor.run_target(BALL_ARM_SPEED, 40, Stop.HOLD, True)
     ball_locked = True
+    release_armed = False
     announce("ball_locked")
 
 def release_ball():
@@ -159,17 +177,7 @@ def release_ball():
 def detect_incline(target_speed):
     global environment_state
     actual = (abs(left_motor.speed()) + abs(right_motor.speed())) / 2
-    expected = abs(target_speed)
-    if expected == 0:
-        environment_state["incline"] = "flat"
-        return
-    ratio = actual / expected
-    if ratio < 0.65:
-        environment_state["incline"] = "uphill"
-    elif ratio > 1.3:
-        environment_state["incline"] = "downhill"
-    else:
-        environment_state["incline"] = "flat"
+    environment_state["incline"] = classify_incline(actual, target_speed, 55)
 
 def adjust_speed_for_incline(target_speed):
     if environment_state["incline"] == "uphill":
@@ -217,30 +225,17 @@ def handle_obstacle():
     halt_motion()
     reverse_from_obstacle()
     perform_u_turn()
-    line_history = {"lost_frames": 0, "found_frames": 0}
+    line_history = {"lost_frames": 0}
     search_mode = False
     announce("post_obstacle")
 
 def compute_turn_rate():
-    left = line_state["left"]
-    center = line_state["center"]
-    right = line_state["right"]
-    if center and not left and not right:
-        return 0
-    if center and right and not left:
-        return -120
-    if center and left and not right:
-        return 120
-    if right and not center:
-        return -220
-    if left and not center:
-        return 220
-    return 0
+    return calculate_turn_rate(line_state)
 
 def apply_drive_control():
     robot.drive(speed_profile["current"], compute_turn_rate())
     wait(80)
-    announce("line")
+    announce("line", sound=False)
 
 def lost_line_recovery():
     global search_mode
@@ -248,7 +243,7 @@ def lost_line_recovery():
     direction = -220 if line_history["lost_frames"] % 2 == 0 else 220
     robot.drive(SEARCH_SPEED, direction)
     wait(150)
-    announce("lost")
+    announce("lost", sound=False)
 
 def regain_line_control():
     global search_mode
